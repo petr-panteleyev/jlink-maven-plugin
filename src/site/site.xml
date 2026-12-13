@@ -19,6 +19,7 @@
 
         <menu name="Examples">
             <item name="Basic Example" href="examples/basic.html"/>
+            <item name="Application Image Dependencies" href="examples/dependencies.html"/>
         </menu>
 
         <menu name="Project">
@@ -27,6 +28,6 @@
             <item name="Dependencies" href="dependencies.html"/>
         </menu>
 
-        <footer>Copyright (c) 2024-2026, Petr Panteleyev</footer>
+        <footer>Copyright (c) Petr Panteleyev</footer>
     </body>
 </project>

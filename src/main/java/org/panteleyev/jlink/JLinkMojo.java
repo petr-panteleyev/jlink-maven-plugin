@@ -1,5 +1,5 @@
-// Copyright © 2024-2026 Petr Panteleyev
-// SPDX-License-Identifier: BSD-2-Clause
+// Copyright (c) Petr Panteleyev
+// SPDX-License-Identifier: MIT
 package org.panteleyev.jlink;
 
 import org.apache.maven.execution.MavenSession;
@@ -12,7 +12,6 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.shared.utils.cli.CommandLineException;
 import org.apache.maven.shared.utils.cli.CommandLineUtils;
 import org.apache.maven.shared.utils.cli.Commandline;
-import org.apache.maven.toolchain.Toolchain;
 import org.apache.maven.toolchain.ToolchainManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,25 +19,19 @@ import org.slf4j.LoggerFactory;
 import javax.inject.Inject;
 import java.io.File;
 import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
 import static org.panteleyev.jlink.CommandLineParameter.ADD_MODULES;
 import static org.panteleyev.jlink.CommandLineParameter.BIND_SERVICES;
 import static org.panteleyev.jlink.CommandLineParameter.ENDIAN;
 import static org.panteleyev.jlink.CommandLineParameter.GENERATE_CDS_ARCHIVE;
 import static org.panteleyev.jlink.CommandLineParameter.IGNORE_SIGNING_INFORMATION;
-import static org.panteleyev.jlink.CommandLineParameter.LAUNCHER;
 import static org.panteleyev.jlink.CommandLineParameter.LIMIT_MODULES;
-import static org.panteleyev.jlink.CommandLineParameter.MODULE_PATH;
 import static org.panteleyev.jlink.CommandLineParameter.NO_HEADER_FILES;
 import static org.panteleyev.jlink.CommandLineParameter.NO_MAN_PAGES;
 import static org.panteleyev.jlink.CommandLineParameter.OUTPUT;
 import static org.panteleyev.jlink.CommandLineParameter.STRIP_DEBUG;
 import static org.panteleyev.jlink.CommandLineParameter.STRIP_NATIVE_COMMANDS;
 import static org.panteleyev.jlink.CommandLineParameter.VERBOSE;
-import static org.panteleyev.jlink.OsUtil.isWindows;
 import static org.panteleyev.jlink.StringUtil.isEmpty;
 import static org.panteleyev.jlink.StringUtil.isNotEmpty;
 
@@ -52,12 +45,13 @@ public class JLinkMojo extends AbstractMojo {
 
     public static final String GOAL = "jlink";
 
-    private static final String TOOLCHAIN = "jdk";
-    public static final String EXECUTABLE = "jlink";
-
     private static final String DRY_RUN_PROPERTY = "jlink.dryRun";
 
+    private static final String DEFAULT_DESTINATION = "${project.build.directory}/jlink";
+
     private final ToolchainManager toolchainManager;
+
+    private final FileSystemAdapter fileSystemAdapter = new FileSystemAdapter();
 
     @Parameter(defaultValue = "${session}", required = true, readonly = true)
     private MavenSession session;
@@ -197,7 +191,7 @@ public class JLinkMojo extends AbstractMojo {
      *
      * @since 1.0.0
      */
-    @Parameter(required = true)
+    @Parameter(required = true, defaultValue = DEFAULT_DESTINATION)
     private File output;
 
     /**
@@ -255,22 +249,13 @@ public class JLinkMojo extends AbstractMojo {
             return;
         }
 
-        Toolchain tc = toolchainManager.getToolchainFromBuildContext(TOOLCHAIN, session);
-        if (tc != null) {
-            logger.info("Toolchain in jpackage-maven-plugin: {}", tc);
-        }
-
-        String executable = getJPackageExecutable(tc)
-                .orElseThrow(() -> new MojoExecutionException("Failed to find " + EXECUTABLE));
-
-        logger.info("Using: {}", executable);
+        String executable = new JLinkFinder(toolchainManager, session, fileSystemAdapter).find();
 
         Commandline commandLine = buildParameters();
         commandLine.setExecutable(executable.contains(" ") ? ("\"" + executable + "\"") : executable);
 
-        boolean dryRun = "true".equalsIgnoreCase(System.getProperty(DRY_RUN_PROPERTY, "false"));
-        if (dryRun) {
-            logger.warn("Dry-run mode, not executing " + EXECUTABLE);
+        if (isDryRun()) {
+            logger.warn("Dry-run mode, not executing " + Constants.EXECUTABLE);
         } else {
             try {
                 execute(commandLine);
@@ -278,45 +263,6 @@ public class JLinkMojo extends AbstractMojo {
                 throw new MojoExecutionException(ex.getMessage(), ex);
             }
         }
-    }
-
-    private Optional<String> getJPackageFromJdkHome(String jdkHome) {
-        if (jdkHome == null || jdkHome.isEmpty()) {
-            return Optional.empty();
-        }
-
-        logger.debug("Looking for " + EXECUTABLE + " in {}", jdkHome);
-
-        String executable = jdkHome + File.separator + "bin" + File.separator + EXECUTABLE;
-        if (isWindows()) {
-            executable = executable + ".exe";
-        }
-
-        if (new File(executable).exists()) {
-            return Optional.of(executable);
-        } else {
-            logger.warn("File {} does not exist", executable);
-            return Optional.empty();
-        }
-    }
-
-    private Optional<String> getJPackageFromToolchain(Toolchain tc) {
-        if (tc == null) {
-            return Optional.empty();
-        }
-
-        String executable = tc.findTool(EXECUTABLE);
-        if (executable == null) {
-            logger.warn(EXECUTABLE + " is not part of configured toolchain");
-        }
-
-        return Optional.ofNullable(executable);
-    }
-
-    private Optional<String> getJPackageExecutable(Toolchain tc) {
-        Optional<String> executable = getJPackageFromToolchain(tc);
-        return executable.isPresent() ?
-                executable : getJPackageFromJdkHome(System.getProperty("java.home"));
     }
 
     private void execute(Commandline commandline) throws Exception {
@@ -353,124 +299,37 @@ public class JLinkMojo extends AbstractMojo {
                 }
             }
         } catch (CommandLineException e) {
-            throw new MojoExecutionException("Error while executing " + EXECUTABLE + ": " + e.getMessage(), e);
+            throw new MojoExecutionException("Error while executing " + Constants.EXECUTABLE + ": " + e.getMessage(),
+                    e);
         }
     }
 
     private Commandline buildParameters() throws MojoFailureException {
         logger.info("jlink options:");
 
-        Commandline commandline = new Commandline();
-        addParameter(commandline, BIND_SERVICES, bindServices);
-        addParameter(commandline, ENDIAN, endian);
-        addParameter(commandline, IGNORE_SIGNING_INFORMATION, ignoreSigningInformation);
-        addParameter(commandline, GENERATE_CDS_ARCHIVE, generateCdsArchive);
-        addParameter(commandline, NO_HEADER_FILES, noHeaderFiles);
-        addParameter(commandline, NO_MAN_PAGES, noManPages);
-        addMandatoryParameter(commandline, OUTPUT, output, false);
-        addParameter(commandline, STRIP_DEBUG, stripDebug);
-        addParameter(commandline, STRIP_NATIVE_COMMANDS, stripNativeCommands);
-        addParameter(commandline, VERBOSE, verbose);
+        CommandLineBuilder builder = new CommandLineBuilder(fileSystemAdapter);
 
-        if (modulePaths != null && !modulePaths.isEmpty()) {
-            List<String> pathStrings = modulePaths.stream()
-                    .filter(Objects::nonNull)
-                    .map(File::getAbsolutePath)
-                    .collect(Collectors.toList());
+        builder.addFile(OUTPUT, output, false, true)
+                .addBoolean(BIND_SERVICES, bindServices)
+                .addString(ENDIAN, endian.toString())
+                .addBoolean(IGNORE_SIGNING_INFORMATION, ignoreSigningInformation)
+                .addBoolean(GENERATE_CDS_ARCHIVE, generateCdsArchive)
+                .addBoolean(NO_HEADER_FILES, noHeaderFiles)
+                .addBoolean(NO_MAN_PAGES, noManPages)
+                .addBoolean(STRIP_DEBUG, stripDebug)
+                .addBoolean(STRIP_NATIVE_COMMANDS, stripNativeCommands)
+                .addBoolean(VERBOSE, verbose)
+                // Lists
+                .addJoinedList(ADD_MODULES, addModules, ",")
+                .addJoinedList(LIMIT_MODULES, limitModules, ",")
+                //
+                .addModulePaths(modulePaths)
+                .addLaunchers(launchers);
 
-            addParameter(commandline, MODULE_PATH, String.join(File.pathSeparator, pathStrings));
-        }
-
-        if (addModules != null && !addModules.isEmpty()) {
-            addParameter(commandline, ADD_MODULES,
-                    addModules.stream()
-                            .filter(Objects::nonNull)
-                            .collect(Collectors.joining(",")));
-        }
-
-        if (limitModules != null && !limitModules.isEmpty()) {
-            addParameter(commandline, LIMIT_MODULES,
-                    limitModules.stream()
-                            .filter(Objects::nonNull)
-                            .collect(Collectors.joining(",")));
-        }
-
-        if (launchers != null) {
-            for (Launcher launcher : launchers) {
-                if (launcher == null) continue;
-                launcher.validate();
-                addParameter(commandline, LAUNCHER, launcher.toString());
-            }
-        }
-
-        return commandline;
+        return builder.commandLine();
     }
 
-    @SuppressWarnings("SameParameterValue")
-    private void addMandatoryParameter(Commandline commandline, CommandLineParameter parameter, File value,
-            boolean checkExistence) throws MojoFailureException
-    {
-        if (value == null) {
-            throw new MojoFailureException(
-                    "Mandatory parameter \"" + parameter.getName() + "\" cannot be null or empty");
-        }
-        addParameter(commandline, parameter, value, checkExistence);
-    }
-
-    private void addParameter(Commandline commandline, String name, String value) {
-        if (value == null || value.isEmpty()) return;
-
-        logger.info("  {} {}", name, value);
-        commandline.createArg().setValue(name);
-        commandline.createArg().setValue(value);
-    }
-
-    private void addParameter(Commandline commandline, CommandLineParameter parameter, String value) {
-        if (value == null || value.isEmpty())  return;
-
-        logger.info("  {} {}", parameter.getName(), value);
-        commandline.createArg().setValue(parameter.getName());
-        commandline.createArg().setValue(value);
-    }
-
-    private void addParameter(Commandline commandline, CommandLineParameter parameter, File value,
-            boolean checkExistence) throws MojoFailureException
-    {
-        addParameter(
-                commandline,
-                parameter,
-                value,
-                checkExistence,
-                true
-        );
-    }
-
-    @SuppressWarnings("SameParameterValue")
-    private void addParameter(Commandline commandline, CommandLineParameter parameter, File value,
-            boolean checkExistence, boolean makeAbsolute) throws MojoFailureException
-    {
-        if (value == null) return;
-
-        String path = makeAbsolute ? value.getAbsolutePath() : value.getPath();
-
-        if (checkExistence && !value.exists()) {
-            throw new MojoFailureException("File or directory " + path + " does not exist");
-        }
-
-        addParameter(commandline, parameter.getName(), path);
-    }
-
-    private void addParameter(Commandline commandline, CommandLineParameter parameter, boolean value) {
-        if (!value) return;
-
-        logger.info("  {}", parameter.getName());
-        commandline.createArg().setValue(parameter.getName());
-    }
-
-    @SuppressWarnings("SameParameterValue")
-    private void addParameter(Commandline commandline, CommandLineParameter parameter, Enum<?> value) {
-        if (value == null) return;
-
-        addParameter(commandline, parameter, value.toString());
+    private boolean isDryRun() {
+        return "true".equalsIgnoreCase(session.getUserProperties().getProperty(DRY_RUN_PROPERTY, "false"));
     }
 }

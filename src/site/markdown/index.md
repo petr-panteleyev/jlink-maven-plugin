@@ -23,3 +23,4 @@ To provide you with better understanding of some usages of the JLink Maven Plugi
 you can take a look into the following examples:
 
 * [Basic Example](./examples/basic.md)
+* [Application Image Dependencies](./examples/dependencies.md)

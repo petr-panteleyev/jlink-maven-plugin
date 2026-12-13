@@ -1,7 +1,5 @@
-/*
- Copyright © 2024-2025 Petr Panteleyev
- SPDX-License-Identifier: BSD-2-Clause
- */
+// Copyright (c) Petr Panteleyev
+// SPDX-License-Identifier: MIT
 package org.panteleyev.jlink;
 
 import org.apache.maven.plugin.MojoFailureException;

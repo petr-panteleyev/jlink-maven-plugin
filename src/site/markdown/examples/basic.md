@@ -7,7 +7,7 @@
     <configuration>
         <output>${project.build.directory}/jlink</output>
         <modulePaths>
-            <modulePath>${project.build.directory}/jmods</modulePath>
+            <modulePath>${project.build.directory}/mods</modulePath>
         </modulePaths>
         <addModules>
             <addModule>ALL-MODULE-PATH</addModule>

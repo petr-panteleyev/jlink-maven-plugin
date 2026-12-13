@@ -1,5 +1,5 @@
-// Copyright © 2024-2026 Petr Panteleyev
-// SPDX-License-Identifier: BSD-2-Clause
+// Copyright (c) Petr Panteleyev
+// SPDX-License-Identifier: MIT
 package org.panteleyev.jlink;
 
 import org.junit.jupiter.params.ParameterizedTest;
@@ -9,36 +9,26 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.panteleyev.jlink.OsUtil.isWindows;
-import static org.panteleyev.jlink.StringUtil.escape;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.argumentSet;
 
 public class StringUtilTest {
-
-    private static List<Arguments> dataProvider() {
-        if (isWindows()) {
-            return Arrays.asList(
-                    Arguments.of("", ""),
-                    Arguments.of("123", "123"),
-                    Arguments.of("-DAppOption=text string", "\\\"-DAppOption=text string\\\""),
-                    Arguments.of("-XX:OnError=\"userdump.exe %p\"",
-                            "\\\"-XX:OnError=\\\\\\\"userdump.exe %p\\\\\\\"\\\"")
-
-            );
-        } else {
-            return Arrays.asList(
-                    Arguments.of("", ""),
-                    Arguments.of("123", "123"),
-                    Arguments.of("-DAppOption=text string", "\"-DAppOption=text string\""),
-                    Arguments.of("-XX:OnError=\"userdump.exe %p\"",
-                            "\"-XX:OnError=\\\"userdump.exe %p\\\"\"")
-            );
-        }
+    private static List<Arguments> testEmptyNotEmptyArguments() {
+        return Arrays.asList(
+                argumentSet("null", null, true),
+                argumentSet("Empty string", "", true),
+                argumentSet("Blank string", "     ", true),
+                argumentSet("Not blank", "123", false)
+        );
     }
 
     @ParameterizedTest
-    @MethodSource("dataProvider")
-    public void testEscape(String arg, String expected) {
-        assertEquals(expected, escape(arg));
+    @MethodSource("testEmptyNotEmptyArguments")
+    public void testEmptyNotEmpty(String value, boolean expectedIsEmpty) {
+        boolean empty = StringUtil.isEmpty(value);
+        boolean notEmpty = StringUtil.isNotEmpty(value);
+
+        assertThat(empty).isEqualTo(expectedIsEmpty);
+        assertThat(notEmpty).isNotEqualTo(expectedIsEmpty);
     }
 }
